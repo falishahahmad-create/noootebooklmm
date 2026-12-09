@@ -3,11 +3,12 @@ import os
 import streamlit as st
 import fitz
 from docx import Document
-from groq import Groq
+from google import genai
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 st.set_page_config(page_title="StudyLM AI", page_icon="🍓", layout="wide")
+
 st.markdown("""
 <style>
 .stApp{background:#fffafd}
@@ -18,7 +19,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 DEFAULTS = {
-    "api_key": "", "model": "openai/gpt-oss-20b", "chunks": [],
+    "api_key": "", "model": "gemini-2.5-flash", "chunks": [],
     "vectorizer": None, "matrix": None, "sources": [],
     "history": [], "notes": ""
 }
@@ -26,26 +27,25 @@ for k, v in DEFAULTS.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
-def api_key():
+def get_api_key():
     try:
-        secret = st.secrets.get("GROQ_API_KEY", "")
+        secret = st.secrets.get("GEMINI_API_KEY", "")
     except Exception:
         secret = ""
-    return (secret or os.getenv("GROQ_API_KEY", "") or st.session_state.api_key).strip()
+    return (secret or os.getenv("GEMINI_API_KEY", "") or st.session_state.api_key).strip()
 
-def client():
-    key = api_key()
+def get_client():
+    key = get_api_key()
     if not key:
-        raise RuntimeError("Add GROQ_API_KEY in Streamlit Secrets or enter it in the sidebar.")
-    return Groq(api_key=key)
+        raise RuntimeError("Add GEMINI_API_KEY in Streamlit Secrets or enter it in the sidebar.")
+    return genai.Client(api_key=key)
 
-def ask_groq(messages, temperature=0.2):
-    result = client().chat.completions.create(
+def generate(prompt):
+    response = get_client().models.generate_content(
         model=st.session_state.model,
-        messages=messages,
-        temperature=temperature,
+        contents=prompt,
     )
-    return result.choices[0].message.content or ""
+    return response.text or ""
 
 def extract(upload):
     name, raw = upload.name, upload.getvalue()
@@ -87,8 +87,8 @@ def make_chunks(pages, size=350, overlap=60):
 def retrieve(question, top_k=6):
     if not st.session_state.chunks or st.session_state.matrix is None:
         return []
-    q = st.session_state.vectorizer.transform([question])
-    scores = cosine_similarity(q, st.session_state.matrix).flatten()
+    query = st.session_state.vectorizer.transform([question])
+    scores = cosine_similarity(query, st.session_state.matrix).flatten()
     indices = scores.argsort()[::-1][:top_k]
     return [(st.session_state.chunks[i], float(scores[i]))
             for i in indices if scores[i] > 0]
